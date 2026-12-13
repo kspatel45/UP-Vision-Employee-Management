@@ -33,7 +33,7 @@
         import { 
           Clock as ClockIcon, Calendar, DollarSign, Users, MapPin, 
           LogOut, AlertTriangle, FileText, Plus, Trash2, 
-          X, Edit2, CalendarDays, ChevronLeft, ChevronRight, Download, TrendingUp, Layers, CreditCard, CheckCircle, FileSpreadsheet
+          X, Edit2, CalendarDays, ChevronLeft, ChevronRight, Download, TrendingUp, Layers, CreditCard, CheckCircle, FileSpreadsheet, Copy
         } from 'lucide-react';
         import { initializeApp } from 'firebase/app';
         import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
@@ -69,100 +69,118 @@
             return colors[Math.abs(hash) % colors.length];
         };
 
-        // Global calculation module with correct mathematical boundaries
-       // Global calculation module with 2026 progressive tax brackets
-const calculateNet = (regularGross, overtimeGross, statGross) => {
-    const periods = 24; // Semi-monthly pay periods
-    
-    // Calculate vacation pay precisely on the aggregated gross baseline sum
-    const basePaySum = regularGross + overtimeGross + statGross;
-    const vacationPay = basePaySum * 0.04;
-    
-    // Total Taxable Gross Pay includes all earnings combined + vacation pay
-    const gross = basePaySum + vacationPay;
-    const annualizedGross = gross * periods;
-    
-    // 2026 Canadian Basic Personal Amounts (BPA)
-    const bpa = 16452; 
-    const bpap = 12747; 
-    
-    // Calculate taxable annual income (Income minus tax-free baseline)
-    const annualizedTaxable = Math.max(0, annualizedGross - bpa);
-    const annualizedTaxablep = Math.max(0, annualizedGross - bpap);
-    
-    // Progressive Federal Tax Calculation (2026 Brackets)
-    let annualFedTax = 0;
-    let fedTaxable = annualizedTaxable;
-    
-    const fedBrackets = [
-        { limit: 57937, rate: 0.15 },
-        { limit: 115874, rate: 0.205 },
-        { limit: 179644, rate: 0.26 },
-        { limit: 246752, rate: 0.29 },
-        { limit: Infinity, rate: 0.33 }
-    ];
+        const formatLocalDate = (dateObj) => {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        };
 
-    let lastFedLimit = 0;
-    for (const bracket of fedBrackets) {
-        if (fedTaxable > lastFedLimit) {
-            const taxableInThisBracket = Math.min(fedTaxable, bracket.limit) - lastFedLimit;
-            annualFedTax += taxableInThisBracket * bracket.rate;
-            lastFedLimit = bracket.limit;
-        } else {
-            break;
-        }
-    }
+        const getMondayOfDate = (dateInput) => {
+            const current = typeof dateInput === 'string'
+                ? new Date(dateInput + 'T00:00:00')
+                : new Date(dateInput);
+            const dayOfWeek = current.getDay();
+            const distanceToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+            const monday = new Date(current);
+            monday.setDate(current.getDate() + distanceToMonday);
+            return monday;
+        };
 
-    // Progressive Ontario Provincial Tax Calculation (2026 Brackets)
-    let annualProvTax = 0;
-    let provTaxable = annualizedTaxablep;
+        // Global calculation module with 2026 progressive tax brackets
+        const calculateNet = (regularGross, overtimeGross, statGross) => {
+            const periods = 24; // Semi-monthly pay periods
+            
+            // Calculate vacation pay precisely on the aggregated gross baseline sum
+            const basePaySum = regularGross + overtimeGross + statGross;
+            const vacationPay = basePaySum * 0.04;
+            
+            // Total Taxable Gross Pay includes all earnings combined + vacation pay
+            const gross = basePaySum + vacationPay;
+            const annualizedGross = gross * periods;
+            
+            // 2026 Canadian Basic Personal Amounts (BPA)
+            const bpa = 16452; 
+            const bpap = 12747; 
+            
+            // Calculate taxable annual income (Income minus tax-free baseline)
+            const annualizedTaxable = Math.max(0, annualizedGross - bpa);
+            const annualizedTaxablep = Math.max(0, annualizedGross - bpap);
+            
+            // Progressive Federal Tax Calculation (2026 Brackets)
+            let annualFedTax = 0;
+            let fedTaxable = annualizedTaxable;
+            
+            const fedBrackets = [
+                { limit: 57937, rate: 0.15 },
+                { limit: 115874, rate: 0.205 },
+                { limit: 179644, rate: 0.26 },
+                { limit: 246752, rate: 0.29 },
+                { limit: Infinity, rate: 0.33 }
+            ];
 
-    const provBrackets = [
-        { limit: 52244, rate: 0.0505 },
-        { limit: 104491, rate: 0.0915 },
-        { limit: 150000, rate: 0.1116 },
-        { limit: 220000, rate: 0.1216 },
-        { limit: Infinity, rate: 0.1316 }
-    ];
+            let lastFedLimit = 0;
+            for (const bracket of fedBrackets) {
+                if (fedTaxable > lastFedLimit) {
+                    const taxableInThisBracket = Math.min(fedTaxable, bracket.limit) - lastFedLimit;
+                    annualFedTax += taxableInThisBracket * bracket.rate;
+                    lastFedLimit = bracket.limit;
+                } else {
+                    break;
+                }
+            }
 
-    let lastProvLimit = 0;
-    for (const bracket of provBrackets) {
-        if (provTaxable > lastProvLimit) {
-            const taxableInThisBracket = Math.min(provTaxable, bracket.limit) - lastProvLimit;
-            annualProvTax += taxableInThisBracket * bracket.rate;
-            lastProvLimit = bracket.limit;
-        } else {
-            break;
-        }
-    }
-    
-    // De-annualize taxes back down to this specific semi-monthly pay stub
-    const fedTax = annualFedTax / periods;
-    const provTax = annualProvTax / periods;
-    
-    // Statutory Deductions
-    const cpp = Math.max(0, (gross - 145.83) * 0.0595); // CPP at 5.95%, $145.83 is semi-monthly exemption baseline.
-    const ei = gross * 0.0163;  // EI at 1.63%
-    
-    const totalDeductions = fedTax + provTax + cpp + ei;
-    
-    return {
-        baseGrossPay: basePaySum,
-        vacationPay,
-        gross,
-        fedTax,
-        provTax,
-        cpp,
-        ei,
-        totalDeductions,
-        net: Math.max(0, gross - totalDeductions)
-    };
-};
+            // Progressive Ontario Provincial Tax Calculation (2026 Brackets)
+            let annualProvTax = 0;
+            let provTaxable = annualizedTaxablep;
+
+            const provBrackets = [
+                { limit: 52244, rate: 0.0505 },
+                { limit: 104491, rate: 0.0915 },
+                { limit: 150000, rate: 0.1116 },
+                { limit: 220000, rate: 0.1216 },
+                { limit: Infinity, rate: 0.1316 }
+            ];
+
+            let lastProvLimit = 0;
+            for (const bracket of provBrackets) {
+                if (provTaxable > lastProvLimit) {
+                    const taxableInThisBracket = Math.min(provTaxable, bracket.limit) - lastProvLimit;
+                    annualProvTax += taxableInThisBracket * bracket.rate;
+                    lastProvLimit = bracket.limit;
+                } else {
+                    break;
+                }
+            }
+            
+            // De-annualize taxes back down to this specific semi-monthly pay stub
+            const fedTax = annualFedTax / periods;
+            const provTax = annualProvTax / periods;
+            
+            // Statutory Deductions
+            const cpp = Math.max(0, (gross - 145.83) * 0.0595); // CPP at 5.95%, $145.83 is semi-monthly exemption baseline.
+            const ei = gross * 0.0163;  // EI at 1.63%
+            
+            const totalDeductions = fedTax + provTax + cpp + ei;
+            
+            return {
+                baseGrossPay: basePaySum,
+                vacationPay,
+                gross,
+                fedTax,
+                provTax,
+                cpp,
+                ei,
+                totalDeductions,
+                net: Math.max(0, gross - totalDeductions)
+            };
+        };
 
         // Unified layout constructor processing explicit hourly structures
-        const generatePayStubPDF = (employee, hours, overtimeHours, statHours, rate, deductions, start, end) => {
+        const generatePayStubPDF = (employee, hours, overtimeHours, statHours, rate, deductions, start, end, payDate) => {
           const { jsPDF } = window.jspdf;
           const doc = new jsPDF();
+          const formattedPayDate = payDate || formatLocalDate(new Date());
 
           // Company Header
           doc.setFontSize(22);
@@ -186,7 +204,7 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
           doc.setFont("helvetica", "normal");
           doc.text(`${employee.name}`, 50, 40);
           doc.text(`${start} to ${end}`, 50, 46);
-          doc.text(`${new Date().toISOString().split('T')[0]}`, 50, 52);
+          doc.text(`${formattedPayDate}`, 50, 52);
 
           // Standardize mathematical parsing definitions
           const rRate = parseFloat(rate) || 0;
@@ -406,6 +424,9 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
         const TimeGridSchedule = ({ user, shifts, staff }) => {
           const [baseDate, setBaseDate] = useState(new Date());
           const [showAdd, setShowAdd] = useState(false);
+          const [showCopyModal, setShowCopyModal] = useState(false);
+          const [copySourceMonday, setCopySourceMonday] = useState('');
+          const [isCopying, setIsCopying] = useState(false);
           const [isBulk, setIsBulk] = useState(false);
           const [editingShiftId, setEditingShiftId] = useState(null); 
           const [newShift, setNewShift] = useState({ userId: '', startTime: '08:00', endTime: '16:00', date: '', selectedUsers: [], selectedDays: [] });
@@ -422,26 +443,98 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
             return slots;
           }, []);
 
-         const weekDates = useMemo(() => {
-  const current = new Date(baseDate);
-  const dayOfWeek = current.getDay(); 
-  const distanceToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  const monday = new Date(current);
-  monday.setDate(current.getDate() + distanceToMonday);
-  return Array.from({ length: 7 }, (_, i) => {
-    const nextDay = new Date(monday);
-    nextDay.setDate(monday.getDate() + i);
-    
-    // REMOVE this line:
-    // return nextDay.toISOString().split('T')[0]; 
-    
-    // ADD these local timezone-safe lines:
-    const y = nextDay.getFullYear();
-    const m = String(nextDay.getMonth() + 1).padStart(2, '0');
-    const d = String(nextDay.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  });
-}, [baseDate]);
+          const weekDates = useMemo(() => {
+            const monday = getMondayOfDate(baseDate);
+            return Array.from({ length: 7 }, (_, i) => {
+              const nextDay = new Date(monday);
+              nextDay.setDate(monday.getDate() + i);
+              return formatLocalDate(nextDay);
+            });
+          }, [baseDate]);
+
+          // Build selectable week options defaulting to Last Week relative to the viewed week
+          const availableWeeks = useMemo(() => {
+            const currentMonday = getMondayOfDate(baseDate);
+            const options = [];
+            for (let offset = -12; offset <= 4; offset++) {
+              if (offset === 0) continue; // Skip the target week itself
+              const m = new Date(currentMonday);
+              m.setDate(currentMonday.getDate() + offset * 7);
+              const sun = new Date(m);
+              sun.setDate(m.getDate() + 6);
+              const monStr = formatLocalDate(m);
+              const sunStr = formatLocalDate(sun);
+              const tag = offset === -1 ? ' (Last Week)' : offset === 1 ? ' (Next Week)' : '';
+              options.push({
+                value: monStr,
+                label: `Week of ${monStr} to ${sunStr}${tag}`
+              });
+            }
+            return options;
+          }, [baseDate]);
+
+          const lastWeekMondayStr = useMemo(() => {
+            const currentMonday = getMondayOfDate(baseDate);
+            const prevMonday = new Date(currentMonday);
+            prevMonday.setDate(currentMonday.getDate() - 7);
+            return formatLocalDate(prevMonday);
+          }, [baseDate]);
+
+          const openCopyModal = () => {
+            setCopySourceMonday(lastWeekMondayStr);
+            setShowCopyModal(true);
+          };
+
+          const sourceWeekPreview = useMemo(() => {
+            if (!copySourceMonday) return [];
+            const srcMonday = getMondayOfDate(copySourceMonday);
+            const srcDates = Array.from({ length: 7 }, (_, i) => {
+              const d = new Date(srcMonday);
+              d.setDate(srcMonday.getDate() + i);
+              return formatLocalDate(d);
+            });
+            return shifts.filter(s => srcDates.includes(s.date));
+          }, [copySourceMonday, shifts]);
+
+          const handleCopyWeekSchedule = async () => {
+            if (!copySourceMonday) return;
+            const srcMonday = getMondayOfDate(copySourceMonday);
+            const srcDates = Array.from({ length: 7 }, (_, i) => {
+              const d = new Date(srcMonday);
+              d.setDate(srcMonday.getDate() + i);
+              return formatLocalDate(d);
+            });
+
+            const shiftsToCopy = shifts.filter(s => srcDates.includes(s.date));
+            if (shiftsToCopy.length === 0) {
+              alert('No shifts found in the selected week to copy.');
+              return;
+            }
+
+            setIsCopying(true);
+            try {
+              const batch = writeBatch(db);
+              shiftsToCopy.forEach(s => {
+                const dayIndex = srcDates.indexOf(s.date);
+                if (dayIndex !== -1 && weekDates[dayIndex]) {
+                  const ref = doc(getCol('shifts'));
+                  batch.set(ref, {
+                    userId: s.userId,
+                    date: weekDates[dayIndex],
+                    startTime: s.startTime,
+                    endTime: s.endTime
+                  });
+                }
+              });
+              await batch.commit();
+              setShowCopyModal(false);
+            } catch (err) {
+              console.error(err);
+              alert('Failed to copy schedule. Please try again.');
+            } finally {
+              setIsCopying(false);
+            }
+          };
 
           const getEmployeeForSlot = (date, slotMinutes) => {
             return shifts.filter(s => {
@@ -545,7 +638,7 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
             <div className="space-y-6">
               <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <h1 className="text-4xl font-black text-slate-900 tracking-tight">Schedule</h1>
-                <div className="flex items-center gap-3 bg-white p-2 rounded-2xl shadow-sm border">
+                <div className="flex flex-wrap items-center gap-3 bg-white p-2 rounded-2xl shadow-sm border">
                    <button onClick={()=>setBaseDate(new Date(baseDate.setDate(baseDate.getDate()-7)))} className="p-3 hover:bg-slate-50 rounded-xl transition-colors"><ChevronLeft/></button>
                    <span className="font-bold text-slate-900 px-4 min-w-[180px] text-center">Week of {weekDates[0]}</span>
                    <button onClick={()=>setBaseDate(new Date(baseDate.setDate(baseDate.getDate()+7)))} className="p-3 hover:bg-slate-50 rounded-xl transition-colors"><ChevronRight/></button>
@@ -556,6 +649,7 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
 
                    {isManager && (
                      <div className="flex gap-2 ml-4">
+                        <button onClick={openCopyModal} title="Copy schedule from another week" className="bg-emerald-600 text-white px-5 py-3 rounded-xl font-bold hover:bg-emerald-700 shadow-lg shadow-emerald-600/20 flex items-center gap-2"><Copy className="w-4 h-4"/> Copy</button>
                         <button onClick={()=>{setIsBulk(true); setEditingShiftId(null); setShowAdd(true);}} className="bg-slate-900 text-white px-6 py-3 rounded-xl font-bold hover:bg-black shadow-lg flex items-center gap-2"><Layers className="w-4 h-4"/> Bulk</button>
                         <button onClick={()=>{setIsBulk(false); setEditingShiftId(null); setShowAdd(true);}} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-500/20"><Plus className="w-5 h-5"/></button>
                      </div>
@@ -618,6 +712,70 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
                   </tbody>
                 </table>
               </div>
+
+              {showCopyModal && (
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center z-50 p-6">
+                  <div className="bg-white p-10 rounded-[3rem] w-full max-w-xl shadow-2xl border-t-8 border-emerald-600">
+                    <h2 className="text-3xl font-black mb-3 text-slate-900 flex items-center gap-3">
+                      <Copy className="text-emerald-600"/> Copy Weekly Schedule
+                    </h2>
+                    <p className="text-sm font-bold text-slate-400 mb-8">
+                      Copies all staff shifts and their hours into <span className="text-slate-900">Week of {weekDates[0]}</span>.
+                    </p>
+                    <div className="space-y-6">
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black text-slate-400 uppercase ml-2">Select Source Week (Defaults to Last Week)</label>
+                        <select
+                          className="w-full border-2 border-slate-100 p-5 rounded-2xl font-bold bg-slate-50 text-sm focus:ring-2 ring-emerald-500 outline-none"
+                          value={copySourceMonday}
+                          onChange={e => setCopySourceMonday(e.target.value)}
+                        >
+                          {availableWeeks.map(w => (
+                            <option key={w.value} value={w.value}>{w.label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <label className="text-[10px] font-black text-slate-400 uppercase ml-2">Or Pick Any Date in Source Week</label>
+                        <input
+                          type="date"
+                          className="w-full border-2 border-slate-100 p-4 rounded-2xl font-bold bg-slate-50 text-sm"
+                          value={copySourceMonday}
+                          onChange={e => {
+                            if (e.target.value) {
+                              setCopySourceMonday(formatLocalDate(getMondayOfDate(e.target.value)));
+                            }
+                          }}
+                        />
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between">
+                        <span className="text-xs font-black uppercase text-slate-500 tracking-wider">Shifts Found in Selected Week:</span>
+                        <span className={`px-3 py-1 rounded-full text-xs font-black ${sourceWeekPreview.length > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                          {sourceWeekPreview.length} shift(s)
+                        </span>
+                      </div>
+
+                      <div className="flex gap-4 pt-6">
+                        <button
+                          onClick={() => setShowCopyModal(false)}
+                          className="flex-1 py-5 font-black text-slate-400 hover:text-slate-600 transition-colors uppercase tracking-widest text-sm"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          disabled={isCopying || sourceWeekPreview.length === 0}
+                          onClick={handleCopyWeekSchedule}
+                          className="flex-1 bg-emerald-600 text-white py-5 rounded-2xl font-black shadow-xl shadow-emerald-600/20 uppercase tracking-widest text-sm active:scale-95 transition-all disabled:opacity-40"
+                        >
+                          {isCopying ? 'Copying...' : 'Copy Schedule'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
               
               {showAdd && (
                 <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center z-50 p-6">
@@ -902,10 +1060,11 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
           const [manualStatHours, setManualStatHours] = useState(''); 
           const [payPeriodStart, setPayPeriodStart] = useState('');
           const [payPeriodEnd, setPayPeriodEnd] = useState('');
+          const [payDate, setPayDate] = useState(() => formatLocalDate(new Date()));
 
           const handleGenerateManualStub = () => {
-            if (!selectedStaffId || !payPeriodStart || !payPeriodEnd) {
-              alert("Please fill out all identity and date range fields to generate the pay stub.");
+            if (!selectedStaffId || !payPeriodStart || !payPeriodEnd || !payDate) {
+              alert("Please fill out all identity, date range, and pay date fields to generate the pay stub.");
               return;
             }
 
@@ -925,8 +1084,8 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
             // Execute order of operations engine
             const deductions = calculateNet(regularGross, overtimeGross, statGross);
 
-            // Pass execution array down to PDF printer component
-            generatePayStubPDF(employee, regularHrs, overtimeHrs, statHrs, hourlyRate, deductions, payPeriodStart, payPeriodEnd);
+            // Pass execution array down to PDF printer component including selected payDate
+            generatePayStubPDF(employee, regularHrs, overtimeHrs, statHrs, hourlyRate, deductions, payPeriodStart, payPeriodEnd, payDate);
           };
 
           return (
@@ -944,7 +1103,7 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
                   <FileSpreadsheet className="text-blue-600 w-5 h-5"/> Manual Pay Stub Generator
                 </h2>
                 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4 items-end">
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-400 uppercase ml-2 tracking-wider">Employee</label>
                     <select 
@@ -1012,6 +1171,16 @@ const calculateNet = (regularGross, overtimeGross, statGross) => {
                       className="w-full border-2 border-slate-100 p-4 rounded-xl font-bold bg-slate-50 text-xs focus:ring-2 ring-blue-500 outline-none"
                       value={payPeriodEnd}
                       onChange={e => setPayPeriodEnd(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-[10px] font-black text-slate-400 uppercase ml-2 tracking-wider">Pay Date</label>
+                    <input 
+                      type="date" 
+                      className="w-full border-2 border-slate-100 p-4 rounded-xl font-bold bg-slate-50 text-xs focus:ring-2 ring-blue-500 outline-none"
+                      value={payDate}
+                      onChange={e => setPayDate(e.target.value)}
                     />
                   </div>
 
